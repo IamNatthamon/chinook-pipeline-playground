@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+*.env
+!*.env.example
+
+# Airflow local runtime (created by docker-compose volumes)
+logs/
+plugins/
+
+# Editors / OS
+.DS_Store
+.vscode/
