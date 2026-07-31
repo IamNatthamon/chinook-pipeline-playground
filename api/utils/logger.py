@@ -5,4 +5,4 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 
-logger = logging.getLogger("coop_BDI")
+logger = logging.getLogger("agentic_data_platform")

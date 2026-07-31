@@ -85,6 +85,8 @@ x-airflow-common:
     # it does locally: Path(__file__).resolve().parent.parent / "api" (or "core")
     - ${AIRFLOW_PROJ_DIR:-.}/api:/opt/airflow/api
     - ${AIRFLOW_PROJ_DIR:-.}/core:/opt/airflow/core
+    - ${AIRFLOW_PROJ_DIR:-.}/landing:/opt/airflow/landing
+    - ${AIRFLOW_PROJ_DIR:-.}/data:/opt/airflow/data
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
@@ -337,9 +339,9 @@ services:
       airflow-init:
         condition: service_completed_successfully
   
-  coop-bdi-postgres:
+  agentic-data-platform-postgres:
     image: postgres:16
-    container_name: coop-bdi-postgres
+    container_name: agentic-data-platform-postgres
 
     environment:
       POSTGRES_USER: postgres
@@ -350,8 +352,7 @@ services:
       - "5433:5432"
 
     volumes:
-      - coop-bdi-postgres-volume:/var/lib/postgresql/data
-      - ./chinook/Chinook_PostgreSql.sql:/docker-entrypoint-initdb.d/01-chinook.sql:ro
+      - agentic-data-platform-postgres-volume:/var/lib/postgresql/data
 
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d chinook"]
@@ -364,4 +365,4 @@ services:
 
 volumes:
   postgres-db-volume:
-  coop-bdi-postgres-volume:
+  agentic-data-platform-postgres-volume:

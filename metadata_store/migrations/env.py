@@ -11,10 +11,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "api"))
 
 from models import metadata  # noqa: E402,F401
 from models.base import Base  # noqa: E402
-from utils.config import settings  # noqa: E402
+from utils.config import Settings  # noqa: E402
+
+# Migrations need DDL privileges (CREATE/ALTER/role management), so they run
+# under their own privileged connection - metadata_store/.env - never the
+# runtime connection (api/.env, root .env), which is deliberately restricted
+# to a least-privilege role. Do not swap this back to the shared `settings`.
+migration_settings = Settings(_env_file=str(Path(__file__).resolve().parents[1] / ".env"))
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", migration_settings.database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

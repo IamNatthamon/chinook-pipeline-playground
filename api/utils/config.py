@@ -6,7 +6,7 @@ ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
 class Settings(BaseSettings):
-    app_name: str = "coop_BDI API"
+    app_name: str = "Agentic Data Platform API"
     app_version: str = "1.0.0"
 
     postgres_host: str
