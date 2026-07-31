@@ -1,9 +1,11 @@
 from abc import ABC, abstractmethod
 
+from pyspark.sql import DataFrame
+
 
 class SourceAdapter(ABC):
     @abstractmethod
-    def fetch(self, resource: str, limit: int = 100) -> list[dict]:
+    def fetch(self, resource: str, limit: int | None = None) -> DataFrame:
         ...
 
     @abstractmethod

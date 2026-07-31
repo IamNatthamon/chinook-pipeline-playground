@@ -54,6 +54,7 @@ def create_lineage_entry(
     )
     with SessionLocal() as db:
         edge = db.get(LineageEdge, lineage_id)
-        edge.reason = f"{status}: {reason}" if reason else status
+        formatted = f"{status}: {reason}" if reason else status
+        edge.reason = formatted[:500]
         db.commit()
         return edge.id

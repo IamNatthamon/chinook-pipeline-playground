@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xxd)",
+      "Bash(perl -i -pe 's/\\\\r?\\\\n/\\\\r\\\\n/' data/files/employee.csv)"
+    ]
+  }
+}

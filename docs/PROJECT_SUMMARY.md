@@ -131,9 +131,31 @@ automated test files - there is no `tests/` directory in this repo today):
   calls): triggered `pipeline_dag`, confirmed all `validate_schema` and
   `transform` task instances succeed, confirmed a `lineage_edge` row per
   dataset.
-- **Schema drift detection**: modified a landed file (`employee.csv`) to add
-  a column and separately to remove one, re-ran the pipeline, confirmed
-  `column_catalog` reflects each change correctly via `diff_schema()`.
+- **Schema drift detection**: this bullet previously claimed `diff_schema()`
+  was verified detecting drift - that was imprecise. What was actually
+  observed was `column_catalog` correctly reflecting a new schema, which is
+  `register_dataset()`'s job, not `diff_schema()`'s. A later re-verification
+  pass found `validate_schema` (`dags/pipeline_dag.py`) called
+  `register_dataset()` (syncs `column_catalog` to the live schema) **before**
+  `diff_schema()` (compares live schema against `column_catalog`) - so the
+  comparison was structurally against a state just overwritten to match the
+  present, guaranteeing zero reported drift regardless of whether the schema
+  had actually changed. Fixed by reordering (`diff_schema()` now runs first,
+  reading the *previous* recorded state, before `register_dataset()` syncs
+  it) and by making `diff_schema()` return a clean "no prior state" result
+  instead of raising on a dataset's first-ever registration. Re-verified for
+  real after the fix: adding a column to `employee.csv` and re-running
+  `pipeline_dag` returned `{"has_drift": true, "added": ["hire_source"], ...}`
+  from `validate_schema`'s own task output; removing it again correctly
+  returned `{"has_drift": true, "removed": ["hire_source"], ...}`. Separately
+  found (not yet fixed): `register_dataset()`'s column sync issues a `DELETE`
+  on `metadata.column_catalog` when a column is removed, which the
+  least-privilege `airflow_pipeline` role cannot do (no `DELETE` grant on the
+  `metadata` schema, by design - see §7) - this blocks the *task* from
+  completing (though `diff_schema()` itself computes the correct result
+  before that point). Needs a decision: a narrow `DELETE` grant scoped to
+  just `column_catalog` (not `lineage_edge` or Chinook tables), or a
+  soft-delete redesign of `_sync_columns()`.
 - **Landing idempotency**: placed a byte-identical duplicate file into
   `landing/`, ran `landing_dag`, confirmed it's skipped (not re-copied,
   destination file's mtime unchanged) rather than silently overwritten.
@@ -206,3 +228,15 @@ saved explicitly.
   Alembic migrations use a privileged connection, and that connection is
   intentionally separate (`metadata_store/.env`). This was an open item in
   an earlier pass and is now closed.
+- **`register_dataset()` can't sync a removed column under the
+  least-privilege role.** `_sync_columns()` (`core/metadata.py`) issues a
+  `DELETE` on `metadata.column_catalog` when a column disappears from a
+  dataset's live schema; `airflow_pipeline` has no `DELETE` grant on the
+  `metadata` schema (§5's least-privilege test deliberately verifies this
+  for `lineage_edge`, and the same grant applies schema-wide). Surfaced
+  while re-verifying schema drift detection: `diff_schema()` itself still
+  computes the correct result before this point, but the `validate_schema`
+  task then fails on this `DELETE`, so `column_catalog` is left one run
+  stale for the removed column until manually cleaned up. Not fixed here -
+  needs a decision (narrow `DELETE` grant on just `column_catalog`, vs.
+  redesigning `_sync_columns()` to soft-delete via an `UPDATE`).

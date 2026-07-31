@@ -1,24 +1,31 @@
+from pyspark.sql import functions as F
+
+from adapters.base import SourceAdapter
 from core.utils.etc.data_standardizer import cast_column_types, normalize_whitespace_and_nulls
+from core.utils.spark.iceberg import write_staging, write_warehouse
+from core.utils.spark.session import get_spark_session
 
 
 def init_transform(ctx: dict) -> dict:
-    ctx["rows"] = []
     return ctx
 
 
-def update_transform(ctx: dict, adapter, resource: str) -> dict:
-    schema = adapter.get_schema(resource)
-    rows = []
-    for row in adapter.fetch(resource, limit=1000):
-        row = cast_column_types(normalize_whitespace_and_nulls(row), schema)
-        if not row.get("name"):
-            raise ValueError(f"genre row {row.get('genre_id')}: name must not be empty")
-        rows.append(row)
-    ctx["rows"] = rows
+def update_transform(ctx: dict, adapter: SourceAdapter, resource: str) -> dict:
+    spark = get_spark_session()
+    df = normalize_whitespace_and_nulls(adapter.fetch(resource))
+    write_staging(spark, df, resource)
+    ctx["df"] = df
+    ctx["schema"] = adapter.get_schema(resource)
     return ctx
 
 
 def finalize_transform(ctx: dict) -> dict:
-    ctx["row_count"] = len(ctx["rows"])
-    del ctx["rows"]
+    spark = get_spark_session()
+    df = cast_column_types(ctx.pop("df"), ctx.pop("schema"))
+
+    bad = df.where(F.col("name").isNull()).select("genre_id").first()
+    if bad is not None:
+        raise ValueError(f"genre row {bad[0]}: name must not be empty")
+
+    ctx["row_count"] = write_warehouse(spark, df, ctx["resource"])
     return ctx

@@ -1,52 +1,63 @@
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+import re
+
+from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
+
+NULL_LIKE = ("", "-", "none", "null")
+
+_DECIMAL_RE = re.compile(r"\((\d+)\s*,\s*(\d+)\)")
+_TYPE_MAP = [
+    ("INT", "int"),
+    ("DOUBLE", "double"),
+    ("FLOAT", "double"),
+    ("REAL", "double"),
+    ("BOOL", "boolean"),
+    ("TIMESTAMP", "timestamp"),
+    ("DATE", "date"),
+]
 
 
-def normalize_whitespace_and_nulls(row: dict) -> dict:
-    result = {}
-    for key, value in row.items():
-        if isinstance(value, str):
-            value = value.strip()
-            value = value if value != "" else None
-        result[key] = value
-    return result
+def normalize_whitespace_and_nulls(df: DataFrame) -> DataFrame:
+    columns = []
+    for name, dtype in df.dtypes:
+        col = F.col(f"`{name}`")
+        if dtype == "string":
+            col = F.when(
+                col.isNull() | F.lower(F.trim(col)).isin(*NULL_LIKE),
+                F.lit(None),
+            ).otherwise(F.trim(col))
+        columns.append(col.alias(name))
+    return df.select(columns)
 
 
-def cast_column_types(row: dict, schema: dict) -> dict:
+def cast_column_types(df: DataFrame, schema: dict) -> DataFrame:
     column_types = {c["name"]: c["type"] for c in schema["columns"]}
-    result = dict(row)
-    for name, value in result.items():
-        if value is None:
+    result = df
+    for name, column_type in column_types.items():
+        if name not in result.columns:
             continue
-        result[name] = _cast(value, column_types.get(name, ""), name)
+        target = _spark_type(column_type)
+        col = F.col(f"`{name}`")
+        cast_col = col.cast(target)
+        bad = result.where(col.isNotNull() & cast_col.isNull()).select(col).first()
+        if bad is not None:
+            raise ValueError(f"column '{name}': cannot cast {bad[0]!r} to {target}")
+        result = result.withColumn(name, cast_col)
     return result
 
 
-def assert_non_negative(row: dict, column: str) -> None:
-    value = row.get(column)
-    if value is not None and value < 0:
-        raise ValueError(f"column '{column}' must not be negative, got {value}")
+def assert_non_negative(df: DataFrame, column: str) -> None:
+    bad = df.where(F.col(f"`{column}`") < 0).select(column).first()
+    if bad is not None:
+        raise ValueError(f"column '{column}' must not be negative, got {bad[0]}")
 
 
-def _cast(value, column_type: str, column_name: str):
-    column_type = column_type.upper()
-
-    try:
-        if "INT" in column_type:
-            return int(value)
-        if "NUMERIC" in column_type or "DECIMAL" in column_type:
-            return Decimal(str(value))
-        if "DOUBLE" in column_type or "FLOAT" in column_type or "REAL" in column_type:
-            return float(value)
-        if "BOOL" in column_type:
-            if isinstance(value, bool):
-                return value
-            return str(value).strip().lower() in ("true", "1", "yes")
-        if "TIMESTAMP" in column_type or "DATE" in column_type:
-            if isinstance(value, (datetime, date)):
-                return value
-            return datetime.fromisoformat(str(value))
-    except (ValueError, InvalidOperation) as exc:
-        raise ValueError(f"Column '{column_name}': cannot cast {value!r} to {column_type}") from exc
-
-    return value
+def _spark_type(column_type: str) -> str:
+    upper = column_type.upper()
+    if "NUMERIC" in upper or "DECIMAL" in upper:
+        m = _DECIMAL_RE.search(upper)
+        return f"decimal({m.group(1)},{m.group(2)})" if m else "decimal(18,4)"
+    for needle, spark_type in _TYPE_MAP:
+        if needle in upper:
+            return spark_type
+    return "string"

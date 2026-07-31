@@ -50,10 +50,10 @@ def pipeline_dag():
         from core.metadata import diff_schema, register_dataset
 
         adapter = build_adapter(dataset)
+        drift = diff_schema(adapter, dataset["resource"], name=dataset["name"])
         register_dataset(
             adapter, dataset["resource"], name=dataset["name"], source_type=dataset["source_type"]
         )
-        drift = diff_schema(adapter, dataset["resource"], name=dataset["name"])
         return {"dataset": dataset, "drift": drift}
 
     @task(

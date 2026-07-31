@@ -46,7 +46,7 @@ def diff_schema(adapter: SourceAdapter, resource: str, *, name: str | None = Non
     with SessionLocal() as db:
         dataset = db.query(DatasetRegistry).filter_by(name=name).one_or_none()
         if dataset is None:
-            raise ValueError(f"Dataset '{name}' is not registered yet - call register_dataset() first")
+            return {"resource": resource, "has_drift": False, "added": [], "removed": [], "changed": []}
         registered = {col.column_name: _column_summary_of(col) for col in dataset.columns}
 
     current = {col["name"]: _column_summary(col) for col in adapter.get_schema(resource)["columns"]}

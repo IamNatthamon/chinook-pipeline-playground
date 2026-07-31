@@ -1,19 +1,28 @@
-from sqlalchemy import Engine, MetaData, Table, inspect, text
-from sqlalchemy.exc import NoSuchTableError
+from pyspark.sql import DataFrame
+from sqlalchemy import Engine, inspect, text
 
 from adapters.base import SourceAdapter
+from core.utils.spark.session import get_spark_session
 from database import engine as default_engine
+from utils.config import settings
 
 
 class PostgresAdapter(SourceAdapter):
     def __init__(self, engine: Engine | None = None):
         self._engine = engine or default_engine
 
-    def fetch(self, resource: str, limit: int = 100) -> list[dict]:
-        table = self._reflect_table(resource)
-        with self._engine.connect() as conn:
-            rows = conn.execute(table.select().limit(limit))
-            return [dict(row._mapping) for row in rows]
+    def fetch(self, resource: str, limit: int | None = None) -> DataFrame:
+        spark = get_spark_session()
+        df = spark.read.jdbc(
+            url=settings.postgres_jdbc_url,
+            table=resource,
+            properties={
+                "user": settings.postgres_user,
+                "password": settings.postgres_password,
+                "driver": "org.postgresql.Driver",
+            },
+        )
+        return df.limit(limit) if limit else df
 
     def get_schema(self, resource: str) -> dict:
         inspector = inspect(self._engine)
@@ -48,9 +57,3 @@ class PostgresAdapter(SourceAdapter):
             return True
         except Exception:
             return False
-
-    def _reflect_table(self, resource: str) -> Table:
-        try:
-            return Table(resource, MetaData(), autoload_with=self._engine)
-        except NoSuchTableError as exc:
-            raise ValueError(f"Unknown resource: {resource}") from exc

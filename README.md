@@ -15,7 +15,7 @@ CSV/JSON files — with zero core-code differences between them.
 flowchart TD
     A["landing/<br/>raw files"] --> B["dags/landing_dag.py<br/>match filename, move into base_path"]
     B --> C["dags/pipeline_dag.py<br/>.expand() over dataset_registry"]
-    C --> D["validate_schema<br/>postgres_adapter.py / file_adapter.py<br/>register_dataset() + diff_schema()"]
+    C --> D["validate_schema<br/>postgres_adapter.py / file_adapter.py<br/>diff_schema() + register_dataset()"]
     D --> E["core/transform/driver.py<br/>generic dispatcher"]
     E --> F["core/transform/modules/*.py<br/>init_transform → update_transform → finalize_transform"]
     F --> G[("lineage_edge<br/>success / failed")]
